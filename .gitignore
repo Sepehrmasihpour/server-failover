@@ -1,0 +1,5 @@
+.env
+.env.*
+!.env.example
+edge-state.json*
+__pycache__/

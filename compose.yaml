@@ -1,0 +1,12 @@
+services:
+  worker:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3100:3100"
+    environment:
+      MONITOR_API_KEY: ${MONITOR_API_KEY:?Set MONITOR_API_KEY}
+      MAIN_CHECK_URL: ${MAIN_CHECK_URL:?Set MAIN_CHECK_URL}
+      MAIN_CHECK_TIMEOUT_SECONDS: ${MAIN_CHECK_TIMEOUT_SECONDS:-5}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
