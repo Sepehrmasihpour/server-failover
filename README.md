@@ -1,6 +1,6 @@
 # Server failover monitor
 
-The worker checks an HTTP endpoint on the main service. The independent edge controller polls the worker; after three consecutive failures it powers on the ArvanCloud backup and changes the configured A records. It stops after failover. There is no automatic failback.
+The worker checks an HTTP endpoint on the main service. The independent edge controller polls the worker; after three consecutive failures it powers on the ArvanCloud backup and changes the configured A records. After three consecutive successful checks it changes the records back to the main server.
 
 ## Ubuntu worker
 
@@ -10,6 +10,8 @@ Run `docker compose up -d --build`. The API listens on host `127.0.0.1:3100`. Co
 
 ## Edge controller
 
-Run the controller on a separate, reliable machine with Node.js 20.6 or newer. Copy `.env.example` to a private `.env` there, use the same `MONITOR_API_KEY`, and fill in the ArvanCloud credentials, backup server and DNS record IDs. `DNS_RECORDS_JSON` is a JSON array of `{ "domain": "zone-name", "id": "record-id" }` objects; include every A record to update. Use the DNS zone name as `domain`, not necessarily the individual hostname. Restrict the provider key's permissions to the needed server and DNS operations. Start with `node --env-file=.env edge/index.js` and use a process supervisor for continuous operation.
+Run the controller on a separate, reliable machine with Node.js 20.6 or newer. Copy `edge/,env.example` to a private `edge/.env`, use the same `MONITOR_API_KEY` as the worker, and fill in the ArvanCloud credentials, server IPs, Bale bot token (`BALE_KEY`), and destination chat ID (`BALE_CHAT_ID`). Set each hardcoded record ID in `edge/index.js`; the records belong to the `sepehrtech.org` zone. Restrict the provider key's permissions to the needed server and DNS operations. From the project root, start with `node --env-file=edge/.env edge/index.js` and use a process supervisor for continuous operation. Keep `monitor.sepehrtech.org` pointed at the main server so recovery checks do not accidentally check the backup.
 
-The integration assumes ArvanCloud accepts `Apikey` authentication, returns `data.status` as `ACTIVE` for a running server, and exposes A-record values as objects with an `ip` field. Confirm these details and the PUT payload against current ArvanCloud documentation before enabling production failover. Test with nonproduction resources first. A partial DNS update can occur if a later record fails; the controller retries all records. The controller saves completion in `edge-state.json` in its working directory. Keep this file persistent and run only one controller instance. After manually restoring the main server and DNS, remove the state file to rearm monitoring. API credentials must never be committed.
+After a completed failover or failback, the controller sends a Bale notification with the transition and its Tehran time in the Persian calendar. A notification failure is logged and does not undo or repeat the DNS transition.
+
+The integration assumes ArvanCloud accepts `Apikey` authentication, returns `data.status` as `ACTIVE` for a running server, and exposes A-record values as objects with an `ip` field. Confirm these details and the PUT payload against current ArvanCloud documentation before enabling production failover. Test with nonproduction resources first. A partial DNS update can occur if a later record fails; the controller retries all records. State is kept in memory, so every restart assumes DNS points to the main server; check DNS before restarting after a failover. Run only one controller instance. API credentials must never be committed.

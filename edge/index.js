@@ -8,6 +8,8 @@ const config = {
   serverIp: process.env.SERVER_IP,
   region: process.env.ARVAN_REGION,
   serverId: process.env.SERVER_ID,
+  baleKey: process.env.BALE_KEY,
+  baleChatId: process.env.BALE_CHAT_ID,
   records: {
     "sepehrtech.org": { id: "", region: Number },
     "www.sepehrtech.org": { id: "", region: Number },
@@ -18,15 +20,22 @@ const config = {
 };
 if (
   config.monitorUrl.protocol !== "https:" ||
-  !Array.isArray(config.records) ||
-  !config.records.length ||
+  !config.apiKey ||
+  !config.arvanKey ||
+  !config.region ||
+  !config.serverId ||
+  !config.serverIp ||
+  !config.backupIp ||
+  !config.baleKey ||
+  !config.baleChatId ||
+  !Object.keys(config.records).length ||
   !Number.isFinite(config.intervalMs) ||
   config.intervalMs < 1000
 )
   throw new Error("Invalid monitor URL, DNS records, or check interval");
-for (const record of config.records)
-  if (!record.domain || !record.id)
-    throw new Error("Each DNS record needs a domain and id");
+for (const [hostname, record] of Object.entries(config.records))
+  if (!record.id) throw new Error(`DNS record ID is missing for ${hostname}`);
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function request(url, options = {}) {
   const response = await fetch(url, {
@@ -52,29 +61,41 @@ async function arvan(endpoint, options = {}) {
   return body ? JSON.parse(body) : {};
 }
 
+async function baleMessage(message) {
+  const response = await request(
+    `https://tapi.bale.ai/bot${config.baleKey}/sendMessage`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: config.baleChatId, text: message }),
+    }
+  );
+  const result = await response.json();
+  if (!result.ok) throw new Error("Bale rejected the message");
+}
+
 async function failover(state) {
-  const serverPath = `/ecc/v1/regions/${encodeURIComponent(
-    config.region
-  )}/servers/${encodeURIComponent(config.serverId)}`;
-  let server = (await arvan(serverPath)).data;
-  if (!server || typeof server.status !== "string")
-    throw new Error("Unexpected server status response");
-  if (server.status.toUpperCase() !== "ACTIVE") {
-    if (state == "serverDown") {
+  if (state === "serverDown") {
+    const serverPath = `/ecc/v1/regions/${encodeURIComponent(
+      config.region
+    )}/servers/${encodeURIComponent(config.serverId)}`;
+    let server = (await arvan(serverPath)).data;
+    if (!server || typeof server.status !== "string")
+      throw new Error("Unexpected server status response");
+    if (server.status.toUpperCase() !== "ACTIVE") {
       await arvan(`${serverPath}/power-on`, { method: "POST" });
       for (let attempt = 0; attempt < 30; attempt++) {
         await sleep(10000);
         server = (await arvan(serverPath)).data;
         if (server && String(server.status).toUpperCase() === "ACTIVE") break;
       }
-    break
-  
+    }
+    if (!server || String(server.status).toUpperCase() !== "ACTIVE")
+      throw new Error("Backup server did not become active");
   }
-  if (!server || String(server.status).toUpperCase() !== "ACTIVE")
-    throw new Error("Backup server did not become active");
-  for (const record of config.records) {
+  for (const [hostname, record] of Object.entries(config.records)) {
     const recordPath = `/cdn/4.0/domains/${encodeURIComponent(
-      record.domain
+      "sepehrtech.org"
     )}/dns-records/${encodeURIComponent(record.id)}`;
     const current = (await arvan(recordPath)).data;
     if (
@@ -100,22 +121,52 @@ async function failover(state) {
     }
     body.value = current.value.map((value) => ({
       ...value,
-      ip: state === 'serverUp' ? config.serverIp : config.backupIp,
+      ip: state === "serverUp" ? config.serverIp : config.backupIp,
     }));
     await arvan(recordPath, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    console.log(`Updated DNS record ${record.id}`);
+    console.log(`Updated DNS record ${hostname}`);
   }
 }
 async function main() {
-  let state = "serverUp"
+  let state = "serverUp";
+  let pending = null;
   let failures = 0;
-  let successes = 0;  // fix the typ
+  let successes = 0;
   while (true) {
-    if (state == "serverUp"){
+    if (pending !== null) {
+      try {
+        await failover(pending);
+        state = pending;
+        pending = null;
+        failures = 0;
+        successes = 0;
+        console.log(`DNS transition completed: ${state}`);
+        const time = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+          timeZone: "Asia/Tehran",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        }).format(new Date());
+        const message =
+          state === "serverDown"
+            ? `سرور اصلی از دسترس خارج شد و DNS به سرور پشتیبان تغییر یافت.\nزمان تهران: ${time}`
+            : `سرور اصلی دوباره در دسترس است و DNS به سرور اصلی بازگشت.\nزمان تهران: ${time}`;
+        try {
+          await baleMessage(message);
+        } catch {
+          console.error("Failed to send Bale notification");
+        }
+      } catch (error) {
+        console.error(`DNS transition failed; will retry: ${error.message}`);
+      }
+    } else if (state === "serverUp") {
       if (failures < 3) {
         try {
           await request(config.monitorUrl, {
@@ -125,43 +176,37 @@ async function main() {
           console.log("Main server is healthy");
         } catch (error) {
           failures++;
-          console.error(`Health check failed (${failures}/3): ${error.message}`);
+          console.error(
+            `Health check failed (${failures}/3): ${error.message}`
+          );
         }
       }
       if (failures >= 3) {
-        try {
-          state = "serverDown"
-          await failover(state);
-          console.log("Failover completed");
-        } catch (error) {
-          console.error(`Failover failed; will retry: ${error.message}`);
-        }
+        pending = "serverDown";
       }
-      await sleep(config.intervalMs);
-    }if(state == "serverDown"){
-       if (successes < 3) {
+    } else {
+      if (successes < 3) {
         try {
           await request(config.monitorUrl, {
             headers: { "X-API-Key": config.apiKey },
           });
-          successes++ ;
-          console.log(`Health check succeded (${successes}/3)`);
+          successes++;
+          console.log(`Health check succeeded (${successes}/3)`);
         } catch (error) {
           successes = 0;
           console.error(`Health check failed : ${error.message}`);
         }
       }
       if (successes >= 3) {
-        try {
-          state = "serverUp"
-          await failover(state);
-          console.log("Failover completed");
-        } catch (error) {
-          console.error(`Failover failed; will retry: ${error.message}`);
-        }
+        pending = "serverUp";
       }
-      await sleep(config.intervalMs);
     }
+    if (pending !== null && (failures === 3 || successes === 3)) {
+      failures = 0;
+      successes = 0;
+      continue;
+    }
+    await sleep(config.intervalMs);
   }
 }
 main().catch((error) => {
