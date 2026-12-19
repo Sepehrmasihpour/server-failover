@@ -1,0 +1,10 @@
+MONITOR_API_KEY=replace-with-a-long-random-secret
+MONITOR_URL=https://monitor.sepehrtech.org/health
+ARVAN_API_KEY=replace-me
+ARVAN_REGION=ir
+SERVER_ID=replace-me
+SERVER_IP=89.33.103.137
+BACKUP_SERVER_IP=95.38.177.73
+CHECK_INTERVAL_SECONDS=60
+BALE_KEY=""
+BALE_CHAT_ID=""
