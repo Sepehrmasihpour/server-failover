@@ -1,3 +1,4 @@
+# Exclude secrets, runtime data, and unrelated controller files from Docker builds.
 .env
 .env.*
 !.env.example
@@ -5,3 +6,5 @@ edge
 edge-state.json*
 __pycache__
 .git
+state
+deploy-ssh

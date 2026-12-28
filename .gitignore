@@ -1,5 +1,8 @@
+# Keep credentials, runtime state, local data, and generated Python files out of Git.
 .env
 .env.*
 !.env.example
 edge-state.json*
 __pycache__/
+state/
+deploy-ssh/

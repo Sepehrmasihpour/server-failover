@@ -1,10 +1,23 @@
-MONITOR_API_KEY=replace-with-a-long-random-secret
-MONITOR_URL=https://monitor.sepehrtech.org/health
-ARVAN_API_KEY=replace-me
+# Edge configuration: keep credentials private and provide durable state separately.
+# Worker origins remain fixed while application DNS records are switched.
+MONITOR_API_KEY=
+MAIN_URL=https://monitor.sepehrtech.org
+VPS_URL=https://vps-monitor.sepehrtech.org
+# Provider credentials, server region, and addresses used for DNS updates.
+ARVAN_API_KEY=
 ARVAN_REGION=ir
-SERVER_ID=replace-me
 SERVER_IP=89.33.103.137
 BACKUP_SERVER_IP=95.38.177.73
+# Supply the provider-specific snapshot and server creation properties.
+SERVER_CREATE_JSON='{"image_id":"replace-with-snapshot","flavor_id":"replace-me"}'
+DNS_ZONE=sepehrtech.org
+DNS_RECORDS='{"sepehrtech.org":{"id":""},"www.sepehrtech.org":{"id":""},"designs.sepehrtech.org":{"id":""},"ssh.sepehrtech.org":{"id":""}}'
+# The isolation service must confirm that main can no longer write.
+FENCE_URL=https://management.example.org/isolate-main
+FENCE_KEY=
+# Notification destination and controller timing, in seconds.
+BALE_KEY=
+BALE_CHAT_ID=
+BALE_USERNAME=
 CHECK_INTERVAL_SECONDS=60
-BALE_KEY=""
-BALE_CHAT_ID=""
+DNS_GRACE_SECONDS=600

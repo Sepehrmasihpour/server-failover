@@ -1,12 +1,18 @@
+# Run the failover worker with host projects and Docker access.
 services:
   worker:
     build: .
     restart: unless-stopped
+    # Bind only to the host loopback interface for access through an HTTPS proxy.
     ports:
       - "127.0.0.1:3100:3100"
-    environment:
-      MONITOR_API_KEY: ${MONITOR_API_KEY:?Set MONITOR_API_KEY}
-      MAIN_CHECK_URL: ${MAIN_CHECK_URL:?Set MAIN_CHECK_URL}
-      MAIN_CHECK_TIMEOUT_SECONDS: ${MAIN_CHECK_TIMEOUT_SECONDS:-5}
+    env_file: .env
+    # Docker controls managed stacks; project paths, state, and SSH keys are shared.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /srv/projects:/srv/projects
+      - ./state:/state
+      - ./deploy-ssh:/root/.ssh:ro
+    # Allow containerized health checks to address services on the host.
     extra_hosts:
       - "host.docker.internal:host-gateway"
